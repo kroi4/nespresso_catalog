@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="קטלוג נקודות נספרסו - הצטרפו למועדון נספרסו וצברו נקודות להחלפה במוצרים ייחודיים">
+    <title>קטלוג נקודות נספרסו | Nespresso Points Catalog</title>
+    
+    <!-- Favicon -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%238b6f47'/><text x='50' y='70' font-size='60' text-anchor='middle' fill='white' font-family='Arial, sans-serif' font-weight='bold'>N</text></svg>">
+    
+    <link rel="stylesheet" href="styles.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <!-- Header Section -->
+    <header class="header">
+        <div class="container">
+            <div class="header-content">
+                <div class="logo">
+                    <h1>Nespresso</h1>
+                    <p class="tagline">קטלוג נקודות</p>
+                </div>
+                <div class="header-info">
+                    <div id="last-update-time" class="update-time">טוען...</div>
+                    <button id="notifications-btn" class="notifications-btn" title="התראות">
+                        🔔 התראות
+                        <span id="notification-badge" class="notification-badge" style="display: none;">0</span>
+                    </button>
+                    <button id="refresh-btn" class="refresh-btn" title="רענן קטלוג">
+                        🔄 רענן
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Hero Section -->
+    <section class="hero">
+        <div class="container">
+            <h2 class="hero-title">גלו את קטלוג המתנות שלנו</h2>
+            <p class="hero-subtitle">המרו את הנקודות שלכם במוצרים ייחודיים ואביזרים איכוtiים</p>
+        </div>
+    </section>
+
+    <!-- Filter Section -->
+    <section class="filters-section">
+        <div class="container">
+            <div class="filters">
+                <div class="filter-group">
+                    <label for="category-select">סינון לפי קטגוריה:</label>
+                    <select id="category-select" class="category-dropdown">
+                        <option value="all">כל הקטגוריות</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label for="stock-select">מלאי:</label>
+                    <select id="stock-select" class="stock-dropdown">
+                        <option value="all">הכל</option>
+                        <option value="in-stock">במלאי</option>
+                        <option value="out-of-stock">אזל מהמלאי</option>
+                    </select>
+                </div>
+                <div class="filter-group checkbox-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="new-products-checkbox">
+                        <span>חדשים בלבד</span>
+                    </label>
+                </div>
+                <div class="filter-group points-range-group">
+                    <label>טווח נקודות:</label>
+                    <div class="points-range-inputs">
+                        <input type="number" id="points-min" placeholder="מינימום" min="0" step="50">
+                        <span class="range-separator">-</span>
+                        <input type="number" id="points-max" placeholder="מקסימום" min="0" step="50">
+                    </div>
+                </div>
+                <div class="filter-group">
+                    <label for="sort-select">מיין לפי:</label>
+                    <select id="sort-select" class="sort-dropdown">
+                        <option value="default">ברירת מחדל</option>
+                        <option value="points-asc">נקודות: נמוך לגבוה</option>
+                        <option value="points-desc">נקודות: גבוה לנמוך</option>
+                        <option value="name-asc">שם: א-ת</option>
+                        <option value="name-desc">שם: ת-א</option>
+                    </select>
+                </div>
+                <div class="search-box">
+                    <input type="text" id="search-input" placeholder="חיפוש מוצר...">
+                    <span class="search-icon">🔍</span>
+                </div>
+                <button id="reset-filters-btn" class="reset-filters-btn" title="אפס את כל הפילטרים">
+                    🔄 אפס פילטרים
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- Products Grid Section -->
+    <main class="main-content">
+        <div class="container">
+            <!-- Loading State -->
+            <div id="loading" class="loading">
+                <div class="spinner"></div>
+                <p>טוען מוצרים...</p>
+            </div>
+
+            <!-- Error State -->
+            <div id="error" class="error-message" style="display: none;">
+                <p>אירעה שגיאה בטעינת המוצרים. אנא נסה שוב מאוחר יותר.</p>
+            </div>
+
+            <!-- Products Grid -->
+            <div id="products-grid" class="products-grid">
+                <!-- Products will be dynamically loaded here -->
+            </div>
+
+            <!-- No Results Message -->
+            <div id="no-results" class="no-results" style="display: none;">
+                <p>לא נמצאו מוצרים התואמים את החיפוש</p>
+            </div>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="container">
+            <div class="footer-content">
+                <p>
+                    המידע באתר זה מבוסס על נתוני ה-API הציבורי של נספרסו.
+                    לקטלוג המקורי והרשמי: 
+                    <a href="https://www.nespresso.com/il/he/nespresso-and-you/points-catalog" target="_blank" rel="noopener noreferrer">
+                        חנות המתנות הרשמית של נספרסו
+                    </a>
+                </p>
+            </div>
+            <div class="footer-bottom">
+                <p>פרויקט קוד פתוח • עודכן לאחרונה: <span id="footer-update-time"></span></p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Product Modal -->
+    <div id="product-modal" class="product-modal" style="display: none;">
+        <div id="modal-overlay" class="modal-backdrop"></div>
+        <div class="modal-container">
+            <button id="modal-close" class="modal-close-btn" aria-label="סגור">&times;</button>
+            <div id="modal-product-content" class="modal-body">
+                <!-- Modal content will be dynamically loaded here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Notifications Modal -->
+    <div id="notifications-modal" class="notifications-modal" style="display: none;">
+        <div class="modal-backdrop" onclick="closeNotificationsModal()"></div>
+        <div class="modal-container notifications-container">
+            <button class="modal-close-btn" onclick="closeNotificationsModal()" aria-label="סגור">&times;</button>
+            
+            <div class="notifications-header">
+                <h2>🔔 מערכת התראות</h2>
+                <p class="notifications-subtitle">קבל התראות על מוצרים חדשים שמתאימים להעדפות שלך</p>
+            </div>
+            
+            <div class="notifications-tabs">
+                <button class="tab-btn active" data-tab="active">התראות פעילות</button>
+                <button class="tab-btn" data-tab="new">הוסף התראה חדשה</button>
+            </div>
+            
+            <!-- Active Subscriptions Tab -->
+            <div id="active-tab" class="tab-content active">
+                <div id="subscriptions-list" class="subscriptions-list">
+                    <!-- Subscriptions will be rendered here -->
+                </div>
+                <div id="no-subscriptions" class="no-subscriptions" style="display: none;">
+                    <p>אין התראות פעילות</p>
+                    <p class="text-muted">לחץ על "הוסף התראה חדשה" כדי להתחיל</p>
+                </div>
+                
+                <!-- New Products Alert -->
+                <div id="new-products-alert" class="new-products-alert" style="display: none;">
+                    <h3>🆕 נמצאו מוצרים חדשים!</h3>
+                    <div id="alert-summary"></div>
+                    <button onclick="downloadNotificationReport()" class="btn-download">
+                        📥 הורד דוח
+                    </button>
+                </div>
+            </div>
+            
+            <!-- New Subscription Tab -->
+            <div id="new-tab" class="tab-content">
+                <form id="subscription-form" class="subscription-form">
+                    <div class="form-group">
+                        <label for="sub-name">שם / כינוי *</label>
+                        <input type="text" id="sub-name" required placeholder="למשל: התראות קפסולות">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="sub-email">אימייל (אופציונלי)</label>
+                        <input type="email" id="sub-email" placeholder="your@email.com">
+                        <small>לא בשימוש כרגע - להתראות עתידיות</small>
+                    </div>
+                    
+                    <h4>מסננים</h4>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="sub-category">קטגוריה</label>
+                            <select id="sub-category">
+                                <option value="all">כל הקטגוריות</option>
+                            </select>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="sub-stock">מלאי</label>
+                            <select id="sub-stock">
+                                <option value="all">הכל</option>
+                                <option value="in-stock">במלאי בלבד</option>
+                                <option value="out-of-stock">אזל מהמלאי</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="sub-points-min">נקודות מינימום</label>
+                            <input type="number" id="sub-points-min" min="0" step="50" placeholder="0">
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="sub-points-max">נקודות מקסימום</label>
+                            <input type="number" id="sub-points-max" min="0" step="50" placeholder="ללא הגבלה">
+                        </div>
+                    </div>
+                    
+                    <div class="form-actions">
+                        <button type="submit" class="btn-primary">💾 שמור התראה</button>
+                        <button type="button" class="btn-secondary" onclick="switchTab('active')">ביטול</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="notifications.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
+

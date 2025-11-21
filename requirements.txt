@@ -1,0 +1,10 @@
+# Nespresso Catalog - Python Dependencies
+# Install with: pip install -r requirements.txt
+
+# HTTP requests library for fetching catalog data
+requests==2.31.0
+
+# Optional: For running a local development server
+# Uncomment if needed:
+# flask==3.0.0
+

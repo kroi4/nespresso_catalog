@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>הוראות הפעלה - Nespresso Catalog</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 800px;
+            width: 100%;
+            padding: 40px;
+            animation: slideIn 0.5s ease;
+        }
+        
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        .logo {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        
+        h1 {
+            color: #333;
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+        
+        .subtitle {
+            text-align: center;
+            color: #666;
+            font-size: 1.2rem;
+            margin-bottom: 40px;
+        }
+        
+        .status {
+            background: #e8f5e9;
+            border: 2px solid #4caf50;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 30px;
+            text-align: center;
+        }
+        
+        .status.warning {
+            background: #fff3e0;
+            border-color: #ff9800;
+        }
+        
+        .status.error {
+            background: #ffebee;
+            border-color: #f44336;
+        }
+        
+        .status h2 {
+            color: #4caf50;
+            margin-bottom: 10px;
+        }
+        
+        .status.warning h2 {
+            color: #ff9800;
+        }
+        
+        .status.error h2 {
+            color: #f44336;
+        }
+        
+        .steps {
+            margin: 30px 0;
+        }
+        
+        .step {
+            background: #f5f5f5;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 15px;
+            border-left: 4px solid #667eea;
+        }
+        
+        .step h3 {
+            color: #333;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .step-number {
+            background: #667eea;
+            color: white;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+        }
+        
+        .code {
+            background: #2d2d2d;
+            color: #f8f8f2;
+            padding: 15px;
+            border-radius: 8px;
+            font-family: 'Courier New', monospace;
+            direction: ltr;
+            text-align: left;
+            margin: 10px 0;
+            overflow-x: auto;
+        }
+        
+        .buttons {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin-top: 30px;
+        }
+        
+        .btn {
+            padding: 15px 30px;
+            border-radius: 10px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            text-decoration: none;
+            display: inline-block;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            border: none;
+        }
+        
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+        
+        .btn-secondary {
+            background: #e0e0e0;
+            color: #333;
+        }
+        
+        .btn-secondary:hover {
+            background: #d0d0d0;
+        }
+        
+        .note {
+            background: #e3f2fd;
+            border-radius: 8px;
+            padding: 15px;
+            margin: 20px 0;
+            border-right: 4px solid #2196f3;
+        }
+        
+        .note strong {
+            color: #1976d2;
+        }
+        
+        @media (max-width: 600px) {
+            .container {
+                padding: 20px;
+            }
+            
+            h1 {
+                font-size: 2rem;
+            }
+            
+            .buttons {
+                flex-direction: column;
+            }
+            
+            .btn {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="logo">
+            <h1>☕ Nespresso Catalog</h1>
+            <p class="subtitle">מערכת קטלוג מתקדמת</p>
+        </div>
+        
+        <div id="status-check" class="status">
+            <h2>🔄 בודק תקינות...</h2>
+            <p>אנא המתן בזמן שהמערכת בודקת את הקבצים הדרושים</p>
+        </div>
+        
+        <div class="steps">
+            <div class="step">
+                <h3>
+                    <span class="step-number">1</span>
+                    התקן תלויות Python
+                </h3>
+                <p>פתח Terminal / CMD והרץ:</p>
+                <div class="code">pip install -r requirements.txt</div>
+            </div>
+            
+            <div class="step">
+                <h3>
+                    <span class="step-number">2</span>
+                    שלוף נתוני קטלוג
+                </h3>
+                <p>הרץ את הסקריפט לשליפת הנתונים:</p>
+                <div class="code">python fetch_catalog.py</div>
+            </div>
+            
+            <div class="step">
+                <h3>
+                    <span class="step-number">3</span>
+                    הפעל שרת מקומי
+                </h3>
+                <p>הפעל שרת HTTP פשוט:</p>
+                <div class="code">python -m http.server 8000</div>
+            </div>
+            
+            <div class="step">
+                <h3>
+                    <span class="step-number">4</span>
+                    פתח בדפדפן
+                </h3>
+                <p>גש לכתובת הבאה בדפדפן שלך:</p>
+                <div class="code">http://localhost:8000</div>
+            </div>
+        </div>
+        
+        <div class="note">
+            <strong>💡 טיפ:</strong> ניתן גם להריץ את הסקריפט <code>python check_setup.py</code> כדי לבדוק שכל הקבצים תקינים.
+        </div>
+        
+        <div class="buttons">
+            <a href="index.html" class="btn btn-primary" onclick="return checkIfReady()">
+                🚀 כניסה לקטלוג
+            </a>
+            <a href="README.md" class="btn btn-secondary" target="_blank">
+                📖 קרא את המדריך
+            </a>
+        </div>
+    </div>
+    
+    <script>
+        // Check if catalog data exists
+        async function checkCatalogData() {
+            try {
+                const response = await fetch('catalog_data.json');
+                if (response.ok) {
+                    const data = await response.json();
+                    const categories = data.length;
+                    const products = data.reduce((sum, cat) => sum + (cat.products?.length || 0), 0);
+                    
+                    document.getElementById('status-check').className = 'status';
+                    document.getElementById('status-check').innerHTML = `
+                        <h2>✅ המערכת מוכנה!</h2>
+                        <p>נמצאו ${categories} קטגוריות עם ${products} מוצרים</p>
+                    `;
+                } else {
+                    throw new Error('Catalog not found');
+                }
+            } catch (error) {
+                document.getElementById('status-check').className = 'status warning';
+                document.getElementById('status-check').innerHTML = `
+                    <h2>⚠️ נתוני הקטלוג חסרים</h2>
+                    <p>יש להריץ: <code>python fetch_catalog.py</code></p>
+                `;
+            }
+        }
+        
+        function checkIfReady() {
+            const status = document.getElementById('status-check');
+            if (status.classList.contains('warning') || status.classList.contains('error')) {
+                alert('אנא השלם את ההוראות למעלה לפני הכניסה לקטלוג');
+                return false;
+            }
+            return true;
+        }
+        
+        // Check on load
+        checkCatalogData();
+    </script>
+</body>
+</html>
+

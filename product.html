@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="פרטי מוצר - קטלוג נקודות נספרסו">
+    <title>פרטי מוצר | Nespresso Points Catalog</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="product-styles.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <!-- Header Section -->
+    <header class="header">
+        <div class="container">
+            <div class="header-content">
+                <div class="logo">
+                    <h1>Nespresso</h1>
+                    <p class="tagline">קטלוג נקודות</p>
+                </div>
+                <nav class="nav">
+                    <a href="index.html" class="back-link">← חזרה לקטלוג</a>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="product-page">
+        <!-- Loading State -->
+        <div id="loading" class="loading">
+            <div class="container">
+                <div class="spinner"></div>
+                <p>טוען מידע על המוצר...</p>
+            </div>
+        </div>
+
+        <!-- Error State -->
+        <div id="error" class="error-message" style="display: none;">
+            <div class="container">
+                <p>לא נמצא מידע על המוצר</p>
+                <a href="index.html" class="btn-primary">חזרה לקטלוג</a>
+            </div>
+        </div>
+
+        <!-- Product Details -->
+        <div id="product-details" class="product-details" style="display: none;">
+            <div class="container">
+                <!-- Breadcrumbs -->
+                <nav class="breadcrumbs">
+                    <a href="index.html">דף הבית</a>
+                    <span class="separator">›</span>
+                    <span id="breadcrumb-category">קטגוריה</span>
+                    <span class="separator">›</span>
+                    <span id="breadcrumb-product">מוצר</span>
+                </nav>
+
+                <!-- Product Layout -->
+                <div class="product-layout">
+                    <!-- Product Images -->
+                    <div class="product-images">
+                        <div class="main-image-container">
+                            <img id="main-image" src="" alt="" class="main-image">
+                            <div id="image-labels" class="image-labels"></div>
+                        </div>
+                    </div>
+
+                    <!-- Product Info -->
+                    <div class="product-info">
+                        <div class="product-header">
+                            <span id="product-category-badge" class="category-badge"></span>
+                            <h1 id="product-title" class="product-title"></h1>
+                            <div id="stock-status" class="stock-status"></div>
+                        </div>
+
+                        <div class="product-points-section">
+                            <div class="points-display">
+                                <span id="product-points" class="points-value"></span>
+                                <span class="points-label">נקודות</span>
+                            </div>
+                            <button id="redeem-btn" class="btn-redeem">
+                                💎 המר נקודות
+                            </button>
+                        </div>
+
+                        <div class="product-description-section">
+                            <h2 class="section-title">תיאור המוצר</h2>
+                            <div id="product-description" class="description-content"></div>
+                        </div>
+
+                        <div id="lobby-description" class="product-features-section" style="display: none;">
+                            <h2 class="section-title">מאפיינים</h2>
+                            <div id="lobby-description-content" class="features-content"></div>
+                        </div>
+
+                        <div class="product-meta">
+                            <div class="meta-item">
+                                <span class="meta-label">קוד מוצר:</span>
+                                <span id="product-sku" class="meta-value"></span>
+                            </div>
+                            <div class="meta-item">
+                                <span class="meta-label">קטגוריה:</span>
+                                <span id="product-category" class="meta-value"></span>
+                            </div>
+                        </div>
+
+                        <div class="product-actions">
+                            <button id="external-link-btn" class="btn-secondary" style="display: none;">
+                                🔗 למידע נוסף באתר נספרסו
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Additional Information Tabs -->
+                <div class="product-tabs">
+                    <div class="tabs-header">
+                        <button class="tab-button active" data-tab="details">פרטים נוספים</button>
+                        <button class="tab-button" data-tab="specs">מפרט טכני</button>
+                    </div>
+                    
+                    <div class="tabs-content">
+                        <div id="tab-details" class="tab-pane active">
+                            <div class="tab-content">
+                                <h3>מידע כללי</h3>
+                                <p id="full-description"></p>
+                                
+                                <div class="info-grid">
+                                    <div class="info-card">
+                                        <h4>💳 דרכי תשלום</h4>
+                                        <p>המרת נקודות דרך חשבון הנספרסו שלכם</p>
+                                    </div>
+                                    <div class="info-card">
+                                        <h4>🚚 משלוח</h4>
+                                        <p>משלוח חינם לכל הארץ</p>
+                                    </div>
+                                    <div class="info-card">
+                                        <h4>↩️ החזרות</h4>
+                                        <p>ניתן להחזיר מוצרים תוך 14 יום</p>
+                                    </div>
+                                    <div class="info-card">
+                                        <h4>🛡️ אחריות</h4>
+                                        <p>אחריות יצרן לשנה</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div id="tab-specs" class="tab-pane">
+                            <div class="tab-content">
+                                <h3>מפרט מוצר</h3>
+                                <table class="specs-table">
+                                    <tbody id="specs-table-body">
+                                        <!-- Will be populated dynamically -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="container">
+            <div class="footer-content">
+                <div class="footer-section">
+                    <h3>אודות</h3>
+                    <p>קטלוג נקודות נספרסו מאפשר לכם להמיר את הנקודות שצברתם במוצרים ואביזרים ייחודיים.</p>
+                </div>
+                <div class="footer-section">
+                    <h3>קישורים שימושיים</h3>
+                    <ul>
+                        <li><a href="https://www.nespresso.com/il/he/home" target="_blank">אתר נספרסו</a></li>
+                        <li><a href="https://www.nespresso.com/il/he/nespresso-and-you" target="_blank">נספרסו ואתם</a></li>
+                        <li><a href="index.html">קטלוג מוצרים</a></li>
+                    </ul>
+                </div>
+                <div class="footer-section">
+                    <h3>יצירת קשר</h3>
+                    <p>שירות לקוחות: 1-800-567-567</p>
+                </div>
+            </div>
+            <div class="footer-bottom">
+                <p>&copy; 2024 Nespresso. כל הזכויות שמורות.</p>
+            </div>
+        </div>
+    </footer>
+
+    <script src="product-script.js"></script>
+</body>
+</html>
+
