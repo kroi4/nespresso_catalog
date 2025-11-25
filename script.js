@@ -15,7 +15,11 @@ const AppState = {
     newProductsFilter: false, // Show only new products
     pointsMin: 0,
     pointsMax: Infinity,
-    lastUpdateTime: null
+    lastUpdateTime: null,
+    myPoints: 0, // User's available points
+    filterByAffordable: false, // Filter by affordable products
+    autoRefreshInterval: null, // Auto refresh interval ID
+    previousProductStates: {} // Track stock changes
 };
 
 // ==================== LOCAL STORAGE ====================
@@ -23,7 +27,10 @@ const STORAGE_KEYS = {
     FILTERS: 'nespresso_filters',
     PRODUCTS: 'nespresso_products',
     LAST_UPDATE: 'nespresso_last_update',
-    NEW_PRODUCTS: 'nespresso_new_products'
+    NEW_PRODUCTS: 'nespresso_new_products',
+    SETTINGS: 'nespresso_settings',
+    MY_POINTS: 'nespresso_my_points',
+    PRODUCT_STATES: 'nespresso_product_states'
 };
 
 const NEW_PRODUCT_DAYS = 14; // Products are marked as "new" for 14 days
@@ -88,13 +95,20 @@ function processCatalogData(catalogData) {
         name: cat.catName
     }));
     
-    // Load previous products to detect new ones
+    // Load previous products to detect new ones and stock changes
     const previousProducts = loadFromStorage(STORAGE_KEYS.PRODUCTS) || [];
     const previousSkus = new Set(previousProducts.map(p => p.sku));
+    const previousStates = loadFromStorage(STORAGE_KEYS.PRODUCT_STATES) || {};
     
     // Load existing new products list
     const newProductsData = loadFromStorage(STORAGE_KEYS.NEW_PRODUCTS) || {};
     const now = Date.now();
+    
+    // Track stock changes
+    const stockChanges = {
+        newlyUnavailable: [],
+        newlyAvailable: []
+    };
     
     // Flatten all products from all categories
     AppState.allProducts = [];
@@ -102,18 +116,45 @@ function processCatalogData(catalogData) {
     catalogData.forEach(category => {
         if (category.products && Array.isArray(category.products)) {
             category.products.forEach(product => {
+                const sku = product.sku;
+                const currentStock = product.points_product_status === true;
+                
                 // Check if product is new
                 let isNew = false;
                 
-                if (newProductsData[product.sku]) {
+                if (newProductsData[sku]) {
                     // Check if still within NEW_PRODUCT_DAYS
-                    const addedTime = newProductsData[product.sku];
+                    const addedTime = newProductsData[sku];
                     const daysPassed = (now - addedTime) / (1000 * 60 * 60 * 24);
                     isNew = daysPassed <= NEW_PRODUCT_DAYS;
-                } else if (!previousSkus.has(product.sku) && previousProducts.length > 0) {
+                } else if (!previousSkus.has(sku) && previousProducts.length > 0) {
                     // New product detected!
                     isNew = true;
-                    newProductsData[product.sku] = now;
+                    newProductsData[sku] = now;
+                }
+                
+                // Check for stock changes
+                let recentlyUnavailable = false;
+                if (previousStates[sku]) {
+                    const wasInStock = previousStates[sku].inStock;
+                    const changeTime = previousStates[sku].changeTime || 0;
+                    const daysSinceChange = (now - changeTime) / (1000 * 60 * 60 * 24);
+                    
+                    if (wasInStock && !currentStock) {
+                        // Product went out of stock
+                        stockChanges.newlyUnavailable.push(product);
+                        previousStates[sku] = { inStock: false, changeTime: now };
+                        recentlyUnavailable = daysSinceChange <= NEW_PRODUCT_DAYS;
+                    } else if (!wasInStock && currentStock) {
+                        // Product back in stock
+                        stockChanges.newlyAvailable.push(product);
+                        previousStates[sku] = { inStock: true, changeTime: now };
+                    } else if (!currentStock && daysSinceChange <= NEW_PRODUCT_DAYS) {
+                        recentlyUnavailable = true;
+                    }
+                } else {
+                    // First time seeing this product
+                    previousStates[sku] = { inStock: currentStock, changeTime: now };
                 }
                 
                 // Add category information to each product
@@ -121,7 +162,8 @@ function processCatalogData(catalogData) {
                     ...product,
                     categoryId: category.catId,
                     categoryName: category.catName,
-                    isNew: isNew
+                    isNew: isNew,
+                    recentlyUnavailable: recentlyUnavailable
                 });
             });
         }
@@ -130,15 +172,20 @@ function processCatalogData(catalogData) {
     // Save current products and new products data
     saveToStorage(STORAGE_KEYS.PRODUCTS, AppState.allProducts);
     saveToStorage(STORAGE_KEYS.NEW_PRODUCTS, newProductsData);
+    saveToStorage(STORAGE_KEYS.PRODUCT_STATES, previousStates);
+    AppState.previousProductStates = previousStates;
     
     // Save last update time
     AppState.lastUpdateTime = now;
     saveToStorage(STORAGE_KEYS.LAST_UPDATE, now);
     
     Logger.info(`Processed ${AppState.allProducts.length} products from ${AppState.categories.length} categories`);
+    Logger.info(`Stock changes: ${stockChanges.newlyUnavailable.length} newly unavailable, ${stockChanges.newlyAvailable.length} newly available`);
     
     // Initialize filtered products
     AppState.filteredProducts = [...AppState.allProducts];
+    
+    return stockChanges;
 }
 
 // ==================== UI RENDERING ====================
@@ -150,16 +197,23 @@ function renderProducts() {
     
     const gridContainer = document.getElementById('products-grid');
     const noResultsElement = document.getElementById('no-results');
+    const counterElement = document.getElementById('products-counter');
+    const counterText = document.getElementById('counter-text');
     
     // Clear existing content
     gridContainer.innerHTML = '';
     
+    // Update counter
+    updateProductsCounter();
+    
     // Show/hide no results message
     if (AppState.filteredProducts.length === 0) {
         noResultsElement.style.display = 'block';
+        if (counterElement) counterElement.style.display = 'none';
         return;
     } else {
         noResultsElement.style.display = 'none';
+        if (counterElement) counterElement.style.display = 'flex';
     }
     
     // Render each product
@@ -169,6 +223,23 @@ function renderProducts() {
     });
     
     Logger.info('Products rendered successfully');
+}
+
+/**
+ * Update products counter display
+ */
+function updateProductsCounter() {
+    const counterText = document.getElementById('counter-text');
+    if (!counterText) return;
+    
+    const displayedCount = AppState.filteredProducts.length;
+    const totalCount = AppState.allProducts.length;
+    
+    if (displayedCount === totalCount) {
+        counterText.textContent = `מציג ${totalCount.toLocaleString('he-IL')} מוצרים`;
+    } else {
+        counterText.textContent = `מציג ${displayedCount.toLocaleString('he-IL')} מתוך ${totalCount.toLocaleString('he-IL')} מוצרים`;
+    }
 }
 
 /**
@@ -202,6 +273,15 @@ function createProductCard(product) {
     
     // Check if product is new
     const isNew = product.isNew === true;
+    const recentlyUnavailable = product.recentlyUnavailable === true;
+    
+    // Check if affordable with user's points
+    const isAffordable = AppState.myPoints > 0 && points > 0 && points <= AppState.myPoints;
+    
+    // Add affordable class to card
+    if (isAffordable) {
+        card.classList.add('affordable');
+    }
     
     // Sanitize content for security
     const displayName = escapeHtml(product.display_name || 'מוצר ללא שם');
@@ -220,6 +300,8 @@ function createProductCard(product) {
             >
             <div class="product-labels">
                 ${isNew ? '<span class="product-label new-label">חדש</span>' : ''}
+                ${recentlyUnavailable ? '<span class="product-label recently-unavailable">ירד מהמלאי</span>' : ''}
+                ${isAffordable ? '<span class="product-label affordable-label">ניתן לבחור</span>' : ''}
                 <span class="product-label ${stockClass}">${stockLabel}</span>
                 ${quantityText ? `<span class="product-label quantity-label">${quantityText}</span>` : ''}
             </div>
@@ -330,6 +412,11 @@ function filterProducts() {
     
     // Apply sorting
     sortProducts();
+    
+    // Update redemption recommendations if points are set
+    if (AppState.myPoints > 0) {
+        updateRedemptionRecommendations();
+    }
 }
 
 /**
@@ -614,6 +701,115 @@ function setupEventListeners() {
         notificationsBtn.addEventListener('click', openNotificationsModal);
     }
     
+    // Settings button
+    const settingsBtn = document.getElementById('settings-btn');
+    if (settingsBtn) {
+        settingsBtn.addEventListener('click', openSettingsModal);
+    }
+    
+    // Settings form handlers
+    const themeSelect = document.getElementById('theme-select');
+    if (themeSelect) {
+        themeSelect.addEventListener('change', (e) => {
+            const settings = loadSettings();
+            settings.theme = e.target.value;
+            saveSettings(settings);
+            applyTheme(settings.theme);
+        });
+    }
+    
+    const fontSizeSelect = document.getElementById('font-size-select');
+    if (fontSizeSelect) {
+        fontSizeSelect.addEventListener('change', (e) => {
+            const settings = loadSettings();
+            settings.fontSize = e.target.value;
+            saveSettings(settings);
+            applyFontSize(settings.fontSize);
+        });
+    }
+    
+    const cardSizeSelect = document.getElementById('card-size-select');
+    if (cardSizeSelect) {
+        cardSizeSelect.addEventListener('change', (e) => {
+            const settings = loadSettings();
+            settings.cardSize = e.target.value;
+            saveSettings(settings);
+            applyCardSize(settings.cardSize);
+        });
+    }
+    
+    const autoRefreshCheckbox = document.getElementById('auto-refresh-enabled');
+    if (autoRefreshCheckbox) {
+        autoRefreshCheckbox.addEventListener('change', (e) => {
+            const settings = loadSettings();
+            settings.autoRefresh = e.target.checked;
+            saveSettings(settings);
+            
+            if (settings.autoRefresh) {
+                setupAutoRefresh(settings.refreshInterval);
+            } else {
+                clearAutoRefresh();
+            }
+        });
+    }
+    
+    const refreshIntervalSelect = document.getElementById('refresh-interval');
+    if (refreshIntervalSelect) {
+        refreshIntervalSelect.addEventListener('change', (e) => {
+            const settings = loadSettings();
+            settings.refreshInterval = parseInt(e.target.value);
+            saveSettings(settings);
+            
+            if (settings.autoRefresh) {
+                setupAutoRefresh(settings.refreshInterval);
+            }
+        });
+    }
+    
+    const settingsMyPointsInput = document.getElementById('settings-my-points');
+    if (settingsMyPointsInput) {
+        settingsMyPointsInput.addEventListener('input', (e) => {
+            const points = parseInt(e.target.value) || 0;
+            AppState.myPoints = points;
+            saveToStorage(STORAGE_KEYS.MY_POINTS, points);
+            
+            // Update main filter input
+            const mainPointsInput = document.getElementById('my-points');
+            if (mainPointsInput) {
+                mainPointsInput.value = points > 0 ? points : '';
+            }
+            
+            // Re-render products with new highlighting
+            renderProducts();
+            updateRedemptionRecommendations();
+        });
+    }
+    
+    const resetSettingsBtn = document.getElementById('reset-settings-btn');
+    if (resetSettingsBtn) {
+        resetSettingsBtn.addEventListener('click', resetAllSettings);
+    }
+    
+    // My points filter
+    const myPointsInput = document.getElementById('my-points');
+    if (myPointsInput) {
+        myPointsInput.addEventListener('input', (e) => {
+            const points = parseInt(e.target.value) || 0;
+            AppState.myPoints = points;
+            saveToStorage(STORAGE_KEYS.MY_POINTS, points);
+            
+            // Re-render to show highlighting
+            renderProducts();
+            updateRedemptionRecommendations();
+        });
+    }
+    
+    // Redemption toggle
+    const redemptionHeader = document.querySelector('.redemption-header');
+    if (redemptionHeader) {
+        redemptionHeader.addEventListener('click', toggleRedemptionSection);
+    }
+    
     // Notifications modal tabs
     const tabBtns = document.querySelectorAll('.tab-btn');
     tabBtns.forEach(btn => {
@@ -640,7 +836,17 @@ function setupEventListeners() {
                 pointsMax: pointsMax
             };
             
-            notificationManager.addSubscription(name, email, filters);
+            // Check if editing existing subscription
+            const editingId = subForm.dataset.editingId;
+            if (editingId) {
+                notificationManager.updateSubscription(editingId, { name, email, filters });
+                delete subForm.dataset.editingId;
+                subForm.querySelector('button[type="submit"]').textContent = 'שמור התראה';
+                Logger.info('Subscription updated', { name, filters });
+            } else {
+                notificationManager.addSubscription(name, email, filters);
+                Logger.info('Subscription added', { name, filters });
+            }
             
             // Reset form
             subForm.reset();
@@ -651,8 +857,6 @@ function setupEventListeners() {
             // Re-render
             renderSubscriptions();
             checkAndShowNewProducts();
-            
-            Logger.info('Subscription added', { name, filters });
         });
     }
     
@@ -903,6 +1107,20 @@ async function initApp() {
     Logger.info('Initializing Nespresso Catalog...');
     
     try {
+        // Load and apply settings
+        const settings = loadSettings();
+        applyAllSettings(settings);
+        
+        // Load my points
+        const myPoints = loadFromStorage(STORAGE_KEYS.MY_POINTS) || 0;
+        AppState.myPoints = myPoints;
+        if (myPoints > 0) {
+            const myPointsInput = document.getElementById('my-points');
+            if (myPointsInput) {
+                myPointsInput.value = myPoints;
+            }
+        }
+        
         // Load last update time from storage
         const lastUpdate = loadFromStorage(STORAGE_KEYS.LAST_UPDATE);
         if (lastUpdate) {
@@ -930,6 +1148,11 @@ async function initApp() {
         
         // Update last update display
         updateLastUpdateDisplay();
+        
+        // Update redemption recommendations if points are set
+        if (AppState.myPoints > 0) {
+            updateRedemptionRecommendations();
+        }
         
         // Hide loading indicator
         hideLoading();
@@ -1036,44 +1259,35 @@ function renderSubscriptions() {
     noSubsMessage.style.display = 'none';
     
     listContainer.innerHTML = subscriptions.map(sub => {
-        const createdDate = new Date(sub.createdAt).toLocaleDateString('he-IL');
+        const createdDate = new Date(sub.createdAt).toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit' });
         const filters = sub.filters;
         const filterTexts = [];
         
         if (filters.category && filters.category !== 'all') {
             const cat = AppState.categories.find(c => c.id === filters.category);
-            if (cat) filterTexts.push(`קטגוריה: ${cat.name}`);
+            if (cat) filterTexts.push(cat.name);
         }
         if (filters.stockFilter && filters.stockFilter !== 'all') {
-            filterTexts.push(`מלאי: ${filters.stockFilter === 'in-stock' ? 'במלאי' : 'אזל'}`);
+            filterTexts.push(filters.stockFilter === 'in-stock' ? 'במלאי' : 'אזל');
         }
-        if (filters.pointsMin) filterTexts.push(`מינימום: ${filters.pointsMin} נקודות`);
-        if (filters.pointsMax) filterTexts.push(`מקסימום: ${filters.pointsMax} נקודות`);
+        if (filters.pointsMin) filterTexts.push(`מ-${filters.pointsMin}`);
+        if (filters.pointsMax) filterTexts.push(`עד ${filters.pointsMax}`);
+        
+        const filterDisplay = filterTexts.length > 0 ? filterTexts.join(' • ') : 'כל המוצרים';
         
         return `
             <div class="subscription-card ${sub.enabled ? '' : 'disabled'}">
-                <div class="subscription-header">
-                    <h4>${escapeHtml(sub.name)}</h4>
-                    <div class="subscription-actions">
-                        <button onclick="toggleSubscription('${sub.id}')" class="btn-icon" title="${sub.enabled ? 'השבת' : 'הפעל'}">
-                            ${sub.enabled ? '🔕' : '🔔'}
-                        </button>
-                        <button onclick="deleteSubscription('${sub.id}')" class="btn-icon btn-danger" title="מחק">
-                            🗑️
-                        </button>
-                    </div>
+                <div class="subscription-info-content">
+                    <div class="subscription-name">${escapeHtml(sub.name)}</div>
+                    ${sub.email ? `<div class="subscription-email">${escapeHtml(sub.email)}</div>` : ''}
+                    <div class="subscription-email">${filterDisplay} • ${createdDate}</div>
                 </div>
-                <div class="subscription-info">
-                    <small>נוצר בתאריך: ${createdDate}</small>
-                    ${sub.email ? `<small>📧 ${escapeHtml(sub.email)}</small>` : ''}
-                </div>
-                ${filterTexts.length > 0 ? `
-                    <div class="subscription-filters">
-                        ${filterTexts.map(f => `<span class="filter-badge">${f}</span>`).join('')}
-                    </div>
-                ` : '<small class="text-muted">ללא מסננים - כל המוצרים החדשים</small>'}
-                <div class="subscription-status ${sub.enabled ? 'status-active' : 'status-inactive'}">
-                    ${sub.enabled ? '✓ פעיל' : '○ לא פעיל'}
+                <div class="subscription-actions">
+                    ${sub.email ? `<button onclick="sendEmailToSubscription('${sub.id}')" class="btn-icon btn-email" title="שלח מייל בדיקה">✉</button>` : ''}
+                    <button onclick="testSubscription('${sub.id}')" class="btn-icon" title="בדיקה">✓</button>
+                    <button onclick="editSubscriptionFilters('${sub.id}')" class="btn-icon" title="עריכת הגדרות">⚙</button>
+                    <button onclick="toggleSubscription('${sub.id}')" class="btn-icon" title="${sub.enabled ? 'השבת' : 'הפעל'}">${sub.enabled ? '✓' : '○'}</button>
+                    <button onclick="deleteSubscription('${sub.id}')" class="btn-icon btn-danger" title="מחק">×</button>
                 </div>
             </div>
         `;
@@ -1099,21 +1313,27 @@ function deleteSubscription(id) {
 }
 
 /**
- * Check and show new products
+ * Check and show new products and stock changes
  */
 function checkAndShowNewProducts() {
     const newProducts = AppState.allProducts.filter(p => p.isNew);
-    const notifications = notificationManager.checkNewProducts(newProducts);
+    const unavailableProducts = AppState.allProducts.filter(p => p.recentlyUnavailable);
+    
+    const newNotifications = notificationManager.checkNewProducts(newProducts);
+    const stockChangeNotifications = notificationManager.checkStockChanges(unavailableProducts);
+    const allNotifications = [...newNotifications, ...stockChangeNotifications];
     
     const alertDiv = document.getElementById('new-products-alert');
     const summaryDiv = document.getElementById('alert-summary');
     const badge = document.getElementById('notification-badge');
     
-    if (notifications.length > 0) {
+    if (allNotifications.length > 0) {
         let totalProducts = 0;
-        const summary = notifications.map(notif => {
+        const summary = allNotifications.map(notif => {
             totalProducts += notif.products.length;
-            return `<p>📬 <strong>${escapeHtml(notif.subscription.name)}</strong>: ${notif.products.length} מוצרים חדשים</p>`;
+            const emoji = notif.type === 'stock_change' ? '⚠️' : '📬';
+            const text = notif.type === 'stock_change' ? 'ירדו מהמלאי' : 'מוצרים חדשים';
+            return `<p>${emoji} <strong>${escapeHtml(notif.subscription.name)}</strong>: ${notif.products.length} ${text}</p>`;
         }).join('');
         
         summaryDiv.innerHTML = summary;
@@ -1124,7 +1344,7 @@ function checkAndShowNewProducts() {
         badge.style.display = 'inline';
         
         // Store for download
-        window.currentNotifications = notifications;
+        window.currentNotifications = allNotifications;
     } else {
         alertDiv.style.display = 'none';
         badge.style.display = 'none';
@@ -1152,6 +1372,554 @@ function downloadNotificationReport() {
     URL.revokeObjectURL(url);
     
     Logger.info('Notification report downloaded');
+}
+
+/**
+ * Send email to specific subscription
+ */
+function sendEmailToSubscription(subscriptionId) {
+    const sub = notificationManager.subscriptions.find(s => s.id === subscriptionId);
+    if (!sub || !sub.email) {
+        alert('לא מוגדר מייל עבור התראה זו');
+        return;
+    }
+    
+    const matchingProducts = notificationManager.filterProductsBySubscription(AppState.allProducts, sub.filters, true);
+    
+    if (matchingProducts.length === 0) {
+        alert('אין מוצרים חדשים לשליחה עבור התראה זו');
+        return;
+    }
+    
+    alert(`שליחת מייל ל-${sub.email} דורשת הרצת הסקריפט Python:\n\npython send_email_notifications.py\n\nוודא שהגדרת את קובץ .env עם פרטי Gmail App Password.\n\nהמייל יכלול ${matchingProducts.length} מוצרים.`);
+}
+
+/**
+ * Send email to all subscriptions
+ */
+function sendEmailToAll() {
+    if (!window.currentNotifications || window.currentNotifications.length === 0) {
+        alert('אין התראות לשליחה');
+        return;
+    }
+    
+    const emailCount = window.currentNotifications.filter(n => n.subscription.email).length;
+    
+    if (emailCount === 0) {
+        alert('אין מיילים מוגדרים בהתראות');
+        return;
+    }
+    
+    alert(`שליחת ${emailCount} מיילים דורשת הרצת הסקריפט Python:\n\npython send_email_notifications.py\n\nוודא שהגדרת את קובץ .env עם פרטי Gmail App Password שלך.\n\nלפרטים נוספים, ראה את קובץ EMAIL_SETUP.md`);
+}
+
+/**
+ * Test subscription - show matching products
+ */
+function testSubscription(id) {
+    const sub = notificationManager.subscriptions.find(s => s.id === id);
+    if (!sub) return;
+    
+    const matchingProducts = notificationManager.filterProductsBySubscription(AppState.allProducts, sub.filters, true);
+    
+    if (matchingProducts.length === 0) {
+        alert(`אין מוצרים שמתאימים למסננים של "${sub.name}"`);
+        return;
+    }
+    
+    const productNames = matchingProducts.slice(0, 5).map(p => `• ${p.display_name}`).join('\n');
+    const moreText = matchingProducts.length > 5 ? `\n...ועוד ${matchingProducts.length - 5} מוצרים` : '';
+    
+    alert(`נמצאו ${matchingProducts.length} מוצרים עבור "${sub.name}":\n\n${productNames}${moreText}`);
+}
+
+/**
+ * Edit subscription filters
+ */
+function editSubscriptionFilters(id) {
+    const sub = notificationManager.subscriptions.find(s => s.id === id);
+    if (!sub) return;
+    
+    // Switch to new subscription tab and populate form
+    switchTab('new');
+    
+    const form = document.getElementById('subscription-form');
+    document.getElementById('sub-name').value = sub.name;
+    document.getElementById('sub-email').value = sub.email || '';
+    document.getElementById('sub-category').value = sub.filters.category || 'all';
+    document.getElementById('sub-stock').value = sub.filters.stockFilter || 'all';
+    document.getElementById('sub-points-min').value = sub.filters.pointsMin || '';
+    document.getElementById('sub-points-max').value = sub.filters.pointsMax || '';
+    
+    // Change form behavior to update instead of create
+    form.dataset.editingId = id;
+    form.querySelector('button[type="submit"]').textContent = 'עדכן התראה';
+}
+
+// ==================== SETTINGS MANAGEMENT ====================
+/**
+ * Load settings from localStorage
+ */
+function loadSettings() {
+    const settings = loadFromStorage(STORAGE_KEYS.SETTINGS);
+    
+    // Default settings - auto refresh is OFF by default
+    if (!settings) {
+        return {
+            theme: 'light',
+            fontSize: 'medium',
+            cardSize: 'medium',
+            autoRefresh: false,
+            refreshInterval: 15
+        };
+    }
+    
+    const myPoints = loadFromStorage(STORAGE_KEYS.MY_POINTS) || 0;
+    AppState.myPoints = myPoints;
+    
+    return settings;
+}
+
+/**
+ * Save settings to localStorage
+ */
+function saveSettings(settings) {
+    saveToStorage(STORAGE_KEYS.SETTINGS, settings);
+}
+
+/**
+ * Apply theme
+ */
+function applyTheme(theme) {
+    const root = document.documentElement;
+    
+    if (theme === 'auto') {
+        // Use system preference
+        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        root.setAttribute('data-theme', prefersDark ? 'dark' : 'light');
+    } else {
+        root.setAttribute('data-theme', theme);
+    }
+}
+
+/**
+ * Apply font size
+ */
+function applyFontSize(size) {
+    document.body.classList.remove('font-small', 'font-large', 'font-xlarge');
+    
+    if (size !== 'medium') {
+        document.body.classList.add(`font-${size}`);
+    }
+}
+
+/**
+ * Apply card size
+ */
+function applyCardSize(size) {
+    document.body.classList.remove('card-small', 'card-large');
+    
+    if (size !== 'medium') {
+        document.body.classList.add(`card-${size}`);
+    }
+}
+
+/**
+ * Open settings modal
+ */
+function openSettingsModal() {
+    Logger.info('Opening settings modal');
+    
+    const modal = document.getElementById('settings-modal');
+    const settings = loadSettings();
+    
+    // Populate settings form
+    document.getElementById('theme-select').value = settings.theme;
+    document.getElementById('font-size-select').value = settings.fontSize;
+    document.getElementById('card-size-select').value = settings.cardSize;
+    document.getElementById('auto-refresh-enabled').checked = settings.autoRefresh;
+    document.getElementById('refresh-interval').value = settings.refreshInterval;
+    document.getElementById('settings-my-points').value = AppState.myPoints || '';
+    
+    modal.style.display = 'flex';
+    setTimeout(() => modal.classList.add('active'), 10);
+    document.body.style.overflow = 'hidden';
+}
+
+/**
+ * Close settings modal
+ */
+function closeSettingsModal() {
+    Logger.info('Closing settings modal');
+    
+    const modal = document.getElementById('settings-modal');
+    modal.classList.remove('active');
+    
+    setTimeout(() => {
+        modal.style.display = 'none';
+        document.body.style.overflow = '';
+    }, 300);
+}
+
+/**
+ * Apply all settings
+ */
+function applyAllSettings(settings) {
+    applyTheme(settings.theme);
+    applyFontSize(settings.fontSize);
+    applyCardSize(settings.cardSize);
+    
+    // Setup auto refresh
+    if (settings.autoRefresh) {
+        setupAutoRefresh(settings.refreshInterval);
+    } else {
+        clearAutoRefresh();
+    }
+}
+
+/**
+ * Setup auto refresh
+ */
+function setupAutoRefresh(intervalMinutes) {
+    clearAutoRefresh();
+    
+    const intervalMs = intervalMinutes * 60 * 1000;
+    AppState.autoRefreshInterval = setInterval(() => {
+        Logger.info('Auto-refreshing catalog...');
+        refreshCatalog();
+    }, intervalMs);
+    
+    Logger.info(`Auto refresh enabled: every ${intervalMinutes} minutes`);
+}
+
+/**
+ * Clear auto refresh
+ */
+function clearAutoRefresh() {
+    if (AppState.autoRefreshInterval) {
+        clearInterval(AppState.autoRefreshInterval);
+        AppState.autoRefreshInterval = null;
+        Logger.info('Auto refresh disabled');
+    }
+}
+
+/**
+ * Reset all settings
+ */
+function resetAllSettings() {
+    if (!confirm('האם אתה בטוח שברצונך לאפס את כל ההגדרות?')) {
+        return;
+    }
+    
+    const defaultSettings = {
+        theme: 'light',
+        fontSize: 'medium',
+        cardSize: 'medium',
+        autoRefresh: false,
+        refreshInterval: 15
+    };
+    
+    saveSettings(defaultSettings);
+    applyAllSettings(defaultSettings);
+    
+    // Reset points
+    AppState.myPoints = 0;
+    saveToStorage(STORAGE_KEYS.MY_POINTS, 0);
+    
+    // Update UI
+    document.getElementById('my-points').value = '';
+    document.getElementById('settings-my-points').value = '';
+    
+    // Refresh display
+    renderProducts();
+    
+    alert('ההגדרות אופסו בהצלחה');
+}
+
+// ==================== REDEMPTION RECOMMENDATIONS ====================
+/**
+ * Calculate optimal redemption combinations - Advanced Algorithm
+ */
+function calculateRedemptionOptions() {
+    if (AppState.myPoints <= 0) {
+        return [];
+    }
+    
+    // Get available products
+    const availableProducts = AppState.allProducts.filter(p => {
+        const points = parseInt(p.points_value) || 0;
+        return p.points_product_status === true && points > 0 && points <= AppState.myPoints;
+    }).sort((a, b) => {
+        const pointsA = parseInt(a.points_value) || 0;
+        const pointsB = parseInt(b.points_value) || 0;
+        return pointsB - pointsA; // Sort descending
+    });
+    
+    if (availableProducts.length === 0) {
+        return [];
+    }
+    
+    const options = [];
+    const maxOptions = 10; // Maximum number of options to display
+    
+    // Strategy 1: Dynamic Programming - Find all combinations with minimal waste
+    const dpOptions = findAllOptimalCombinations(availableProducts, AppState.myPoints, 5);
+    dpOptions.forEach((opt, index) => {
+        if (opt.items.length > 0 && !isDuplicateOption(options, opt)) {
+            options.push({
+                title: opt.remainingPoints === 0 ? 
+                    `מימוש מלא ${index + 1}` : 
+                    `מימוש אופטימלי ${index + 1} (${opt.remainingPoints} נקודות נותרות)`,
+                ...opt
+            });
+        }
+    });
+    
+    // Strategy 2: Greedy with backtracking
+    const greedyOptions = greedyWithVariations(availableProducts, AppState.myPoints, 3);
+    greedyOptions.forEach((opt, index) => {
+        if (opt.items.length > 0 && !isDuplicateOption(options, opt)) {
+            options.push({
+                title: `שילוב ${options.length + 1}`,
+                ...opt
+            });
+        }
+    });
+    
+    // Sort by remaining points (ascending) and take best options
+    options.sort((a, b) => {
+        if (a.remainingPoints !== b.remainingPoints) {
+            return a.remainingPoints - b.remainingPoints;
+        }
+        return b.totalPoints - a.totalPoints;
+    });
+    
+    return options.slice(0, maxOptions);
+}
+
+/**
+ * Find all optimal combinations using dynamic approach
+ */
+function findAllOptimalCombinations(products, targetPoints, maxResults) {
+    const results = [];
+    const memo = new Map();
+    
+    function findCombinations(index, currentPoints, currentItems, depth) {
+        if (depth > 20) return; // Prevent infinite recursion
+        
+        const key = `${index}-${currentPoints}-${currentItems.map(i => i.product.sku + ':' + i.quantity).join(',')}`;
+        if (memo.has(key)) return;
+        memo.set(key, true);
+        
+        const remaining = targetPoints - currentPoints;
+        
+        // If we used almost all points, save this combination
+        if (remaining <= 100 && currentItems.length > 0) {
+            results.push({
+                items: [...currentItems],
+                totalPoints: currentPoints,
+                remainingPoints: remaining
+            });
+            if (results.length >= maxResults * 3) return;
+        }
+        
+        // Try adding each product
+        for (let i = index; i < products.length && i < 50; i++) {
+            const product = products[i];
+            const productPoints = parseInt(product.points_value) || 0;
+            
+            if (currentPoints + productPoints <= targetPoints) {
+                // Try adding 1 to 3 of this product
+                const maxQty = Math.min(3, Math.floor((targetPoints - currentPoints) / productPoints));
+                
+                for (let qty = 1; qty <= maxQty; qty++) {
+                    const newPoints = currentPoints + (productPoints * qty);
+                    const existingItem = currentItems.find(item => item.product.sku === product.sku);
+                    
+                    let newItems;
+                    if (existingItem) {
+                        newItems = currentItems.map(item => 
+                            item.product.sku === product.sku 
+                                ? { ...item, quantity: item.quantity + qty }
+                                : item
+                        );
+                    } else {
+                        newItems = [...currentItems, { product, quantity: qty }];
+                    }
+                    
+                    findCombinations(i + 1, newPoints, newItems, depth + 1);
+                }
+            }
+        }
+    }
+    
+    findCombinations(0, 0, [], 0);
+    
+    // Sort and return best results
+    results.sort((a, b) => {
+        if (a.remainingPoints !== b.remainingPoints) {
+            return a.remainingPoints - b.remainingPoints;
+        }
+        return b.totalPoints - a.totalPoints;
+    });
+    
+    return results.slice(0, maxResults);
+}
+
+/**
+ * Greedy algorithm with variations
+ */
+function greedyWithVariations(products, targetPoints, variations) {
+    const results = [];
+    
+    for (let startIndex = 0; startIndex < Math.min(variations, products.length); startIndex++) {
+        const items = [];
+        let remaining = targetPoints;
+        const usedProducts = new Set();
+        
+        let productsList = [...products];
+        // Rotate starting point
+        if (startIndex > 0) {
+            productsList = [...products.slice(startIndex), ...products.slice(0, startIndex)];
+        }
+        
+        for (const product of productsList) {
+            if (usedProducts.has(product.sku)) continue;
+            
+            const productPoints = parseInt(product.points_value) || 0;
+            if (productPoints <= remaining) {
+                const quantity = Math.floor(remaining / productPoints);
+                if (quantity > 0) {
+                    items.push({ product, quantity: Math.min(quantity, 3) });
+                    remaining -= productPoints * Math.min(quantity, 3);
+                    usedProducts.add(product.sku);
+                    
+                    if (remaining < 50) break;
+                }
+            }
+        }
+        
+        if (items.length > 0) {
+            results.push({
+                items,
+                totalPoints: targetPoints - remaining,
+                remainingPoints: remaining
+            });
+        }
+    }
+    
+    return results;
+}
+
+
+function isDuplicateOption(existingOptions, newOption) {
+    return existingOptions.some(opt => {
+        if (opt.items.length !== newOption.items.length) return false;
+        
+        const skus1 = opt.items.map(i => `${i.product.sku}:${i.quantity}`).sort().join(',');
+        const skus2 = newOption.items.map(i => `${i.product.sku}:${i.quantity}`).sort().join(',');
+        
+        return skus1 === skus2;
+    });
+}
+
+/**
+ * Update redemption recommendations display
+ */
+function updateRedemptionRecommendations() {
+    const redemptionSection = document.getElementById('redemption-recommendations');
+    const redemptionOptions = document.getElementById('redemption-options');
+    
+    if (AppState.myPoints <= 0) {
+        redemptionSection.style.display = 'none';
+        return;
+    }
+    
+    const options = calculateRedemptionOptions();
+    
+    if (options.length === 0) {
+        redemptionSection.style.display = 'none';
+        return;
+    }
+    
+    redemptionSection.style.display = 'block';
+    
+    redemptionOptions.innerHTML = options.map((option, index) => {
+        const itemsHtml = option.items.map(({ product, quantity }) => {
+            const imageUrl = product.image.startsWith('http') 
+                ? product.image 
+                : `https://www.nespresso.com/il/he/media/catalog/product${product.image}`;
+            const points = parseInt(product.points_value) || 0;
+            
+            return `
+                <div class="redemption-product-card">
+                    <div class="redemption-product-image-container">
+                        <img src="${imageUrl}" alt="${escapeHtml(product.display_name)}" class="redemption-product-image">
+                        <div class="redemption-quantity-badge">x${quantity}</div>
+                    </div>
+                    <div class="redemption-product-content">
+                        <div class="redemption-product-name">${escapeHtml(product.display_name)}</div>
+                        <div class="redemption-product-points">
+                            ${(points * quantity).toLocaleString('he-IL')}
+                            <span class="points-label">נקודות</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+        
+        const remainingClass = option.remainingPoints === 0 ? 'zero' : 
+                              option.remainingPoints <= 50 ? 'excellent' : '';
+        const badgeEmoji = option.remainingPoints === 0 ? '🎯' : 
+                          option.remainingPoints <= 50 ? '⭐' : '✓';
+        
+        return `
+            <div class="redemption-option">
+                <div class="redemption-option-header">
+                    <div class="redemption-header-content">
+                        <div class="redemption-option-title">${badgeEmoji} ${option.title}</div>
+                        <div class="redemption-stats">
+                            <span class="stat-item">
+                                <span class="stat-label">מוצרים:</span>
+                                <span class="stat-value">${option.items.reduce((sum, item) => sum + item.quantity, 0)}</span>
+                            </span>
+                            <span class="stat-divider">•</span>
+                            <span class="stat-item">
+                                <span class="stat-label">נקודות:</span>
+                                <span class="stat-value used">${option.totalPoints.toLocaleString('he-IL')}</span>
+                            </span>
+                            <span class="stat-divider">•</span>
+                            <span class="stat-item">
+                                <span class="stat-label">נותר:</span>
+                                <span class="stat-value remaining ${remainingClass}">${option.remainingPoints.toLocaleString('he-IL')}</span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+                <div class="redemption-products-grid">
+                    ${itemsHtml}
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+/**
+ * Toggle redemption section
+ */
+function toggleRedemptionSection() {
+    const content = document.getElementById('redemption-content');
+    const toggleBtn = document.getElementById('toggle-redemption');
+    
+    if (content.classList.contains('hidden')) {
+        content.classList.remove('hidden');
+        toggleBtn.textContent = '▼';
+        toggleBtn.classList.remove('collapsed');
+    } else {
+        content.classList.add('hidden');
+        toggleBtn.textContent = '◀';
+        toggleBtn.classList.add('collapsed');
+    }
 }
 
 // ==================== INITIALIZATION ====================

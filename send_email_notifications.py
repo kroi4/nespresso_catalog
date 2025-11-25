@@ -1,31 +1,42 @@
 """
 Nespresso Catalog - Email Notification Sender
-Optional script to send email notifications about new products
+Optional script to send email notifications about new products and stock changes
 
 Setup:
-1. Install: pip install requests beautifulsoup4
-2. Configure email settings below
+1. Install: pip install python-dotenv
+2. Create .env file with your Gmail App Password (see .env.example)
 3. Run manually or schedule with Task Scheduler (Windows) / cron (Linux)
 
 Usage:
     python send_email_notifications.py
+    
+Gmail App Password Setup:
+1. Enable 2-Step Verification on your Google Account
+2. Go to: https://myaccount.google.com/apppasswords
+3. Generate an App Password for "Mail"
+4. Copy the 16-character password and add to .env file
 """
 
 import smtplib
 import json
 import logging
+import os
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from datetime import datetime
 from pathlib import Path
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
 
 # ==================== CONFIGURATION ====================
 EMAIL_CONFIG = {
-    'smtp_server': 'smtp.gmail.com',  # For Gmail
-    'smtp_port': 587,
-    'sender_email': 'your-email@gmail.com',  # YOUR EMAIL
-    'sender_password': 'your-app-password',   # YOUR APP PASSWORD (not regular password!)
-    'sender_name': 'קטלוג נספרסו'
+    'smtp_server': os.getenv('SMTP_SERVER', 'smtp.gmail.com'),
+    'smtp_port': int(os.getenv('SMTP_PORT', '587')),
+    'sender_email': os.getenv('SENDER_EMAIL', ''),
+    'sender_password': os.getenv('SENDER_PASSWORD', ''),
+    'sender_name': os.getenv('SENDER_NAME', 'קטלוג נספרסו')
 }
 
 # Configure logging
@@ -97,8 +108,13 @@ def filter_products_by_subscription(products, filters):
     
     return filtered
 
-def generate_email_html(subscription, products):
-    """Generate HTML email content"""
+def generate_email_html(subscription, products, notification_type='new'):
+    """Generate HTML email content for new products or stock changes"""
+    is_stock_change = notification_type == 'stock_change'
+    emoji = '⚠️' if is_stock_change else '🆕'
+    title = 'שינויים במלאי' if is_stock_change else 'מוצרים חדשים'
+    message = 'מוצרים שירדו מהמלאי' if is_stock_change else 'מוצרים חדשים שמתאימים להעדפות שלך'
+    
     html = f"""
     <!DOCTYPE html>
     <html dir="rtl" lang="he">
@@ -114,26 +130,30 @@ def generate_email_html(subscription, products):
             .badge {{ display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 11px; margin: 5px 2px; }}
             .badge-new {{ background: #ff9800; color: white; }}
             .badge-stock {{ background: #4caf50; color: white; }}
+            .badge-unavailable {{ background: #ff9800; color: white; }}
             .footer {{ margin-top: 30px; text-align: center; color: #666; font-size: 12px; }}
         </style>
     </head>
     <body>
         <div class="container">
-            <h1>🆕 מוצרים חדשים בקטלוג נספרסו</h1>
+            <h1>{emoji} {title} בקטלוג נספרסו</h1>
             <p><strong>שלום {subscription['name']},</strong></p>
-            <p>נמצאו <strong>{len(products)}</strong> מוצרים חדשים שמתאימים להעדפות שלך!</p>
+            <p>נמצאו <strong>{len(products)}</strong> {message}!</p>
     """
     
     for product in products:
         in_stock = product.get('points_product_status', False)
         points = int(product.get('points_value', 0))
         name = product.get('display_name', 'מוצר')
+        is_new = product.get('isNew', False)
+        recently_unavailable = product.get('recentlyUnavailable', False)
         
         html += f"""
             <div class="product-card">
                 <div class="product-name">{name}</div>
                 <div>
-                    <span class="badge badge-new">חדש</span>
+                    {f'<span class="badge badge-new">חדש</span>' if is_new else ''}
+                    {f'<span class="badge badge-unavailable">ירד מהמלאי</span>' if recently_unavailable else ''}
                     <span class="badge {'badge-stock' if in_stock else ''}" style="background: {'#4caf50' if in_stock else '#f44336'};">
                         {'במלאי' if in_stock else 'אזל מהמלאי'}
                     </span>
@@ -182,9 +202,10 @@ def main():
     logging.info("Starting email notification check...")
     
     # Check if configured
-    if EMAIL_CONFIG['sender_email'] == 'your-email@gmail.com':
-        logging.error("Please configure email settings in the script first!")
-        logging.info("Edit send_email_notifications.py and set your email credentials")
+    if not EMAIL_CONFIG['sender_email'] or not EMAIL_CONFIG['sender_password']:
+        logging.error("Email not configured!")
+        logging.info("Please create a .env file with your Gmail App Password")
+        logging.info("See .env.example for the required format")
         return
     
     # Get new products
@@ -235,10 +256,31 @@ def main():
             continue
         
         # Generate and send email
-        html = generate_email_html(sub, filtered_products)
+        html = generate_email_html(sub, filtered_products, 'new')
         subject = f"🆕 {len(filtered_products)} מוצרים חדשים בקטלוג נספרסו"
         
         send_email(sub['email'], subject, html)
+    
+    # Check for stock changes
+    logging.info("Checking for stock changes...")
+    unavailable_products = [p for p in new_products if p.get('recentlyUnavailable', False)]
+    
+    if unavailable_products:
+        logging.info(f"Found {len(unavailable_products)} products that went out of stock")
+        
+        for sub in subscriptions:
+            if not sub.get('email'):
+                continue
+            
+            filtered_products = filter_products_by_subscription(unavailable_products, sub.get('filters', {}))
+            
+            if not filtered_products:
+                continue
+            
+            html = generate_email_html(sub, filtered_products, 'stock_change')
+            subject = f"⚠️ {len(filtered_products)} מוצרים ירדו מהמלאי - נספרסו"
+            
+            send_email(sub['email'], subject, html)
     
     logging.info("Email notification check completed")
 
